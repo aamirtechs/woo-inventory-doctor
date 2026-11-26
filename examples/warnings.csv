@@ -1,0 +1,5 @@
+product_id,sku,product_name,type,parent_id,status,stock_quantity,stock_status,manage_stock,reorder_point,last_stock_change
+PROD-301,WIDGET-201,Monthly Widget Box,simple,,publish,2,instock,yes,10,2026-11-10
+PROD-302,GADGET-201,Variable Gadget Crate Small,variation,PROD-303,publish,12,instock,no,0,2026-11-05
+PROD-303,GADGET-201-P,Variable Gadget Crate,variable,,publish,,instock,no,0,2026-11-05
+PROD-304,SNACK-201,Weekly Snack Box,simple,,publish,4,outofstock,yes,5,2026-11-10

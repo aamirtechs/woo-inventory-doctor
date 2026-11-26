@@ -1,0 +1,6 @@
+product_id,sku,product_name,type,parent_id,status,stock_quantity,stock_status,manage_stock,reorder_point,last_stock_change
+PROD-201,WIDGET-101,Monthly Widget Box,simple,,publish,25,instock,yes,10,2026-11-10
+PROD-202,GADGET-101,Annual Pro Plan Gadget,simple,,publish,40,instock,yes,5,2026-11-08
+PROD-203,CRATE-101,Quarterly Gadget Crate,simple,,publish,12,instock,yes,5,2026-11-11
+PROD-204,CRATE-102,Quarterly Gadget Crate Draft,simple,,draft,0,outofstock,yes,0,2026-10-20
+PROD-205,GADGET-102,Variable Gadget Crate,variable,,publish,,instock,no,0,2026-11-05

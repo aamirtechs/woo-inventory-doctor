@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "woo-inventory-doctor"
+version = "1.0.0"
+description = "Audit a WooCommerce inventory CSV export for stock problems"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+
+[project.scripts]
+woo-inventory-doctor = "woo_inventory_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["woo_inventory_doctor"]

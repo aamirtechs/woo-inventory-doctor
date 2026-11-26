@@ -1,0 +1,19 @@
+product_id,sku,product_name,type,parent_id,status,stock_quantity,stock_status,manage_stock,reorder_point,last_stock_change
+PROD-101,WIDGET-001,Monthly Widget Box,simple,,publish,25,instock,yes,10,2026-11-10
+PROD-102,WIDGET-002,Monthly Widget Box Large,simple,,publish,-3,instock,yes,5,2026-11-12
+PROD-103,GADGET-001,Annual Pro Plan Gadget,simple,,publish,0,instock,yes,5,2026-11-01
+PROD-104,GADGET-002,Variable Gadget Crate,variable,,publish,40,instock,yes,0,2026-11-05
+PROD-105,GADGET-002-A,Variable Gadget Crate Small,variation,PROD-104,publish,12,instock,no,0,2026-11-05
+PROD-106,WIDGET-001,Monthly Widget Box Duplicate,simple,,publish,8,instock,yes,5,2026-11-08
+PROD-107,,Nameless SKU Product,simple,,publish,5,instock,yes,0,2026-11-09
+PROD-108,CRATE-001,Quarterly Gadget Crate,simple,,publish,2,instock,yes,10,2026-11-11
+PROD-109,CRATE-002,Quarterly Gadget Crate Draft,simple,,draft,0,outofstock,yes,0,2026-10-20
+PROD-110,SNACK-001,Weekly Snack Box,simple,,publish,many,instock,yes,5,2026-11-10
+PROD-111,SNACK-002,Weekly Snack Box Large,simple,,publish,6,instock,yes,five,2026-11-10
+PROD-112,SNACK-003,Weekly Snack Box Small,simple,,publish,9,available,yes,5,2026-11-10
+PROD-113,SNACK-004,Weekly Snack Box Mini,simple,,publish,4,outofstock,yes,5,2026-11-10
+PROD-114,TOOL-000,,simple,,publish,7,instock,yes,5,2026-11-10
+PROD-115,TOOL-001,Hand Tool Set,simple,,publish,3,instock,yes,5,2026-13-01
+PROD-116,TOOL-002,Hand Tool Set Deluxe,simple,,publish,5,instock,yes,5,2026-12-01
+PROD-101,WIDGET-009,Monthly Widget Box Again,simple,,publish,10,instock,yes,5,2026-11-10
+,ORPHAN-001,Orphan Product,simple,,publish,5,instock,yes,0,2026-11-10

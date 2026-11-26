@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Woo Inventory Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],input[type=date],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+.rules{color:var(--muted);font-size:.88rem;line-height:1.55;margin:14px 0 0}
+.rules b{color:var(--ink)}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Woo Inventory Doctor</h1><p>Audit a WooCommerce inventory CSV export for the stock mistakes that quietly cost sales: negative stock, duplicate or missing SKUs, published products with zero stock, and stock below the reorder point.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the CSV data</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a WooCommerce inventory CSV here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-reorder">Reorder point <span class="hint">used when a row has none (CLI --reorder-point)</span></label><input type="number" id="opt-reorder" step="1" value="0"></div>
+<div><label for="opt-asof">As of date <span class="hint">for future-date checks (CLI --as-of)</span></label><input type="date" id="opt-asof"></div>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+<p class="rules"><b>Errors:</b> negative-stock, zero-stock-published, stock-at-parent-level, duplicate-sku, missing-sku, duplicate-product-id, missing-product-id, unparseable-quantity, invalid-reorder-point, invalid-stock-status, invalid-status, invalid-type, invalid-manage-stock, invalid-date, future-date. <b>Warnings:</b> below-reorder-point, stock-status-mismatch, variation-not-tracked, missing-product-name. Stock checks only apply when the product manages stock, a quantity exactly at the reorder point is not flagged, and zero stock on a draft product is clean.</p>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/woo-inventory-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of woo_inventory_doctor.py. No DOM access in this block.
+// window.runTool(csvText, options) returns the exact CLI text report.
+// options: reorderPoint (integer, default 0), asOf ("YYYY-MM-DD" or ""
+// for today).
+var VALID_TYPES = ["simple", "variable", "variation", "grouped", "external"];
+var VALID_STATUSES = ["publish", "draft", "private", "pending"];
+var VALID_STOCK_STATUSES = ["instock", "outofstock", "onbackorder"];
+var MANAGE_TRUE = ["yes", "true", "1"];
+var MANAGE_FALSE = ["no", "false", "0"];
+var HEADER_ALIASES = {
+  productid: "product_id", product: "product_id", id: "product_id",
+  sku: "sku",
+  productname: "product_name", name: "product_name", title: "product_name",
+  type: "type", producttype: "type",
+  parentid: "parent_id", parent: "parent_id",
+  status: "status", productstatus: "status",
+  stockquantity: "stock_quantity", stock: "stock_quantity",
+  quantity: "stock_quantity", qty: "stock_quantity",
+  stockstatus: "stock_status",
+  managestock: "manage_stock",
+  reorderpoint: "reorder_point", reorder: "reorder_point",
+  lowstockthreshold: "reorder_point",
+  laststockchange: "last_stock_change", lastupdated: "last_stock_change",
+  updated: "last_stock_change"
+};
+function pyRepr(v) {
+  if (v === null || v === undefined) return "None";
+  if (v === true) return "True";
+  if (v === false) return "False";
+  if (typeof v === "string") {
+    var esc = v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+    if (v.indexOf("'") >= 0 && v.indexOf('"') < 0) return '"' + esc + '"';
+    return "'" + esc.replace(/'/g, "\\'") + "'";
+  }
+  return String(v);
+}
+function normaliseHeader(name) {
+  return String(name).trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+// Minimal CSV reader mirroring Python csv.DictReader: quoted fields,
+// doubled quotes, CRLF, blank lines skipped, short rows padded with "",
+// extra fields ignored, UTF-8 BOM handled.
+function parseCsv(text) {
+  var src = String(text == null ? "" : text);
+  if (src.charCodeAt(0) === 0xFEFF) src = src.slice(1);
+  var records = [], record = [], field = "", inQuotes = false, i = 0, n = src.length;
+  var fieldStarted = false;
+  function endField() { record.push(field); field = ""; fieldStarted = false; }
+  function endRecord() { endField(); records.push(record); record = []; }
+  while (i < n) {
+    var ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i += 2; }
+        else { inQuotes = false; i += 1; }
+      } else { field += ch; i += 1; }
+    } else if (ch === '"' && !fieldStarted && field === "") {
+      inQuotes = true; fieldStarted = true; i += 1;
+    } else if (ch === ",") {
+      endField(); i += 1;
+    } else if (ch === "\r") {
+      if (src[i + 1] === "\n") i += 1;
+      endRecord(); i += 1;
+    } else if (ch === "\n") {
+      endRecord(); i += 1;
+    } else { field += ch; fieldStarted = true; i += 1; }
+  }
+  if (field !== "" || record.length > 0 || fieldStarted) endRecord();
+  var rows = records.filter(function (r) { return !(r.length === 1 && r[0] === ""); });
+  if (rows.length === 0) return { headers: [], rows: [] };
+  var rawHeaders = rows[0];
+  var mapped = rawHeaders.map(function (h) {
+    var norm = normaliseHeader(h);
+    return HEADER_ALIASES[norm] || norm;
+  });
+  var out = [];
+  for (var r = 1; r < rows.length; r++) {
+    var row = {};
+    for (var c = 0; c < mapped.length; c++) {
+      row[mapped[c]] = c < rows[r].length ? rows[r][c] : "";
+    }
+    out.push(row);
+  }
+  return { headers: mapped, rows: out };
+}
+function parseIntPy(value, field) {
+  // Returns null when blank, throws Error with the Python message otherwise.
+  if (value === null || value === undefined) return null;
+  var text = String(value).trim();
+  if (!text) return null;
+  if (!/^[+-]?(\d+(_\d+)*)$/.test(text)) {
+    throw new Error(field + " is not a whole number: " + pyRepr(value));
+  }
+  return parseInt(text.replace(/_/g, ""), 10);
+}
+function parseManageStock(value) {
+  if (value === null || value === undefined) return null;
+  var text = String(value).trim().toLowerCase();
+  if (!text) return null;
+  if (MANAGE_TRUE.indexOf(text) >= 0) return true;
+  if (MANAGE_FALSE.indexOf(text) >= 0) return false;
+  throw new Error("manage stock is not yes or no: " + pyRepr(value));
+}
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+function daysInMonth(y, m) {
+  return [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+}
+// Parse a YYYY-MM-DD date the way datetime.strptime does: returns
+// {y, m, d, iso, dayNum} or null when blank; throws on anything else.
+function parseDatePy(value, field) {
+  if (value === null || value === undefined) return null;
+  var text = String(value).trim();
+  if (!text) return null;
+  var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+  var ok = false, y = 0, mo = 0, d = 0;
+  if (m) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    ok = mo >= 1 && mo <= 12 && d >= 1 && d <= daysInMonth(y, mo);
+  }
+  if (!ok) throw new Error(field + " is not a YYYY-MM-DD date: " + pyRepr(value));
+  function p2(x) { return (x < 10 ? "0" : "") + x; }
+  return { y: y, m: mo, d: d, iso: m[1] + "-" + p2(mo) + "-" + p2(d),
+           dayNum: Math.round(Date.UTC(y, mo - 1, d) / 86400000) };
+}
+function todayDate() {
+  var now = new Date();
+  function p2(x) { return (x < 10 ? "0" : "") + x; }
+  return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate(),
+           iso: now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate()),
+           dayNum: Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000) };
+}
+function get(row, key) {
+  var v = row[key];
+  return v === null || v === undefined ? "" : String(v);
+}
+function auditRow(row, seenIds, seenSkus, options) {
+  var findings = [];
+  var code = get(row, "product_id").trim();
+  var label = code || "(no id)";
+  function add(rule, severity, message) {
+    findings.push({ code: label, rule: rule, severity: severity, message: message });
+  }
+  if (!code) {
+    add("missing-product-id", "error", "row has no product id, so the product cannot be identified");
+  } else if (seenIds.has(code)) {
+    add("duplicate-product-id", "error", "product id " + code + " is listed more than once");
+  } else { seenIds.add(code); }
+  var sku = get(row, "sku").trim();
+  if (!sku) {
+    add("missing-sku", "error", "product has no SKU, so it cannot be matched to orders or supplier lists");
+  } else if (seenSkus.has(sku)) {
+    add("duplicate-sku", "error", "SKU " + sku + " is used by more than one product");
+  } else { seenSkus.add(sku); }
+  var name = get(row, "product_name").trim();
+  if (!name) {
+    add("missing-product-name", "warning", "product has no name, so nobody can tell what it is");
+  }
+  var ptype = get(row, "type").trim().toLowerCase();
+  if (ptype && VALID_TYPES.indexOf(ptype) < 0) {
+    add("invalid-type", "error", "product type " + pyRepr(get(row, "type").trim()) +
+        " is not one of " + VALID_TYPES.join(", "));
+  }
+  var status = get(row, "status").trim().toLowerCase();
+  if (status && VALID_STATUSES.indexOf(status) < 0) {
+    add("invalid-status", "error", "status " + pyRepr(get(row, "status").trim()) +
+        " is not one of " + VALID_STATUSES.join(", "));
+  }
+  var stockStatus = get(row, "stock_status").trim().toLowerCase();
+  if (stockStatus && VALID_STOCK_STATUSES.indexOf(stockStatus) < 0) {
+    add("invalid-stock-status", "error", "stock status " + pyRepr(get(row, "stock_status").trim()) +
+        " is not instock, outofstock, or onbackorder");
+  }
+  var manageStock = null;
+  try { manageStock = parseManageStock(row.manage_stock); }
+  catch (e) { add("invalid-manage-stock", "error", e.message); }
+  var tracked = manageStock !== false;
+  if (ptype === "variable" && manageStock === true) {
+    add("stock-at-parent-level", "error", "variable product tracks stock itself, but stock belongs on its variations");
+  }
+  if (ptype === "variation" && manageStock === false) {
+    add("variation-not-tracked", "warning", "variation does not track stock, so its quantity is meaningless");
+  }
+  var quantity = null;
+  try { quantity = parseIntPy(row.stock_quantity, "stock quantity"); }
+  catch (e) { add("unparseable-quantity", "error", e.message); }
+  if (quantity !== null && quantity < 0) {
+    add("negative-stock", "error", "stock quantity " + quantity + " is below zero, usually from overselling");
+  }
+  var reorder = null;
+  try { reorder = parseIntPy(row.reorder_point, "reorder point"); }
+  catch (e) { add("invalid-reorder-point", "error", e.message); }
+  if (reorder === null) reorder = options.reorderPoint;
+  if (reorder !== null && reorder < 0) {
+    add("invalid-reorder-point", "error", "reorder point " + reorder + " is below zero");
+    reorder = null;
+  }
+  var lastChange = null;
+  try { lastChange = parseDatePy(row.last_stock_change, "last stock change"); }
+  catch (e) { add("invalid-date", "error", e.message); }
+  if (lastChange !== null && lastChange.dayNum > options.asOf.dayNum) {
+    add("future-date", "error", "last stock change " + lastChange.iso + " is in the future");
+  }
+  if (quantity !== null && quantity === 0 && status === "publish" && tracked) {
+    add("zero-stock-published", "error", "product is published with zero stock, so customers can find a product they cannot buy");
+  }
+  if (quantity !== null && reorder !== null && reorder > 0 && quantity < reorder && tracked) {
+    add("below-reorder-point", "warning", "stock quantity " + quantity + " is below the reorder point " + reorder);
+  }
+  if (quantity !== null && VALID_STOCK_STATUSES.indexOf(stockStatus) >= 0 && tracked) {
+    if (quantity <= 0 && stockStatus === "instock") {
+      add("stock-status-mismatch", "warning", "stock status is instock but the quantity is " + quantity);
+    } else if (quantity > 0 && stockStatus === "outofstock") {
+      add("stock-status-mismatch", "warning", "stock status is outofstock but the quantity is " + quantity);
+    }
+  }
+  return { findings: findings, quantity: quantity, stockStatus: stockStatus };
+}
+function padEnd(s, w) { s = String(s); while (s.length < w) s += " "; return s; }
+function plural(n, word) { return n + " " + word + (n !== 1 ? "s" : ""); }
+function formatText(findings, perProduct, summary) {
+  var lines = [];
+  findings.forEach(function (f) {
+    lines.push(f.severity.toUpperCase() + " [" + f.rule + "] " + f.code + ": " + f.message);
+  });
+  lines.push("");
+  lines.push("Products:");
+  perProduct.forEach(function (entry) {
+    var state;
+    if (entry.errors === 0 && entry.warnings === 0) state = "clean";
+    else {
+      var parts = [];
+      if (entry.errors) parts.push(plural(entry.errors, "error"));
+      if (entry.warnings) parts.push(plural(entry.warnings, "warning"));
+      state = parts.join(", ");
+    }
+    var qtyText = entry.stock_quantity === null ? "?" : String(entry.stock_quantity);
+    lines.push("  " + padEnd(entry.product_id, 12) + " " + padEnd(entry.sku, 14) +
+      " qty " + padEnd(qtyText, 5) + " " + padEnd(entry.stock_status || "-", 11) + " " + state);
+  });
+  lines.push("");
+  lines.push("Total units on hand: " + summary.total_units);
+  lines.push("Products below reorder point: " + summary.below_reorder);
+  lines.push("Products out of stock: " + summary.out_of_stock);
+  lines.push("Zero-stock published products: " + summary.zero_stock_published);
+  lines.push("");
+  lines.push("Products: " + summary.products + ", findings: " + summary.findings +
+    ", errors: " + summary.errors + ", warnings: " + summary.warnings);
+  if (summary.errors === 0 && summary.warnings === 0) lines.push("All products clean.");
+  return lines.join("\n") + "\n";
+}
+window.runTool = function (inputText, options) {
+  options = options || {};
+  var asOf = options.asOf ? parseDatePy(options.asOf, "as-of") : todayDate();
+  var opts = {
+    reorderPoint: (options.reorderPoint === undefined || options.reorderPoint === null ||
+                   options.reorderPoint === "") ? 0 : parseInt(options.reorderPoint, 10),
+    asOf: asOf
+  };
+  var parsed = parseCsv(inputText);
+  var rows = parsed.rows;
+  if (rows.length === 0) return "error: no data rows in input\n";
+  if (parsed.headers.indexOf("product_id") < 0) return "error: no product id column found in input\n";
+  var findings = [], seenIds = new Set(), seenSkus = new Set();
+  var products = new Map(), order = [];
+  var totalUnits = 0, belowReorder = 0, outOfStock = 0, zeroPublished = 0;
+  rows.forEach(function (row) {
+    var res = auditRow(row, seenIds, seenSkus, opts);
+    findings = findings.concat(res.findings);
+    var code = get(row, "product_id").trim() || "(no id)";
+    var entry = products.get(code);
+    if (!entry) {
+      entry = { product_id: code, sku: get(row, "sku").trim(),
+                name: get(row, "product_name").trim(),
+                stock_quantity: res.quantity, stock_status: res.stockStatus,
+                errors: 0, warnings: 0 };
+      products.set(code, entry); order.push(entry);
+    }
+    res.findings.forEach(function (f) {
+      if (f.severity === "error") entry.errors += 1; else entry.warnings += 1;
+    });
+    if (res.quantity !== null) totalUnits += res.quantity;
+    if (res.findings.some(function (f) { return f.rule === "below-reorder-point"; })) belowReorder += 1;
+    if (res.stockStatus === "outofstock") outOfStock += 1;
+    if (res.findings.some(function (f) { return f.rule === "zero-stock-published"; })) zeroPublished += 1;
+  });
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var summary = { products: rows.length, findings: findings.length, errors: errors,
+    warnings: findings.length - errors, total_units: totalUnits,
+    below_reorder: belowReorder, out_of_stock: outOfStock,
+    zero_stock_published: zeroPublished };
+  return formatText(findings, order, summary);
+};
+</script>
+<script>
+var SAMPLE = `product_id,sku,product_name,type,parent_id,status,stock_quantity,stock_status,manage_stock,reorder_point,last_stock_change
+PROD-101,WIDGET-001,Monthly Widget Box,simple,,publish,25,instock,yes,10,2026-11-10
+PROD-102,WIDGET-002,Monthly Widget Box Large,simple,,publish,-3,instock,yes,5,2026-11-12
+PROD-103,GADGET-001,Annual Pro Plan Gadget,simple,,publish,0,instock,yes,5,2026-11-01
+PROD-104,GADGET-002,Variable Gadget Crate,variable,,publish,40,instock,yes,0,2026-11-05
+PROD-105,GADGET-002-A,Variable Gadget Crate Small,variation,PROD-104,publish,12,instock,no,0,2026-11-05
+PROD-106,WIDGET-001,Monthly Widget Box Duplicate,simple,,publish,8,instock,yes,5,2026-11-08
+PROD-107,,Nameless SKU Product,simple,,publish,5,instock,yes,0,2026-11-09
+PROD-108,CRATE-001,Quarterly Gadget Crate,simple,,publish,2,instock,yes,10,2026-11-11
+PROD-109,CRATE-002,Quarterly Gadget Crate Draft,simple,,draft,0,outofstock,yes,0,2026-10-20
+PROD-110,SNACK-001,Weekly Snack Box,simple,,publish,many,instock,yes,5,2026-11-10
+PROD-111,SNACK-002,Weekly Snack Box Large,simple,,publish,6,instock,yes,five,2026-11-10
+PROD-112,SNACK-003,Weekly Snack Box Small,simple,,publish,9,available,yes,5,2026-11-10
+PROD-113,SNACK-004,Weekly Snack Box Mini,simple,,publish,4,outofstock,yes,5,2026-11-10
+PROD-114,TOOL-000,,simple,,publish,7,instock,yes,5,2026-11-10
+PROD-115,TOOL-001,Hand Tool Set,simple,,publish,3,instock,yes,5,2026-13-01
+PROD-116,TOOL-002,Hand Tool Set Deluxe,simple,,publish,5,instock,yes,5,2026-12-01
+PROD-101,WIDGET-009,Monthly Widget Box Again,simple,,publish,10,instock,yes,5,2026-11-10
+,ORPHAN-001,Orphan Product,simple,,publish,5,instock,yes,0,2026-11-10
+`;
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var asOfEl = document.getElementById("opt-asof");
+var lastReport = "";
+(function () {
+  var now = new Date();
+  function p2(x) { return (x < 10 ? "0" : "") + x; }
+  asOfEl.value = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate());
+})();
+document.getElementById("file").addEventListener("change", function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () { inputEl.value = String(reader.result || ""); };
+  reader.readAsText(f);
+});
+document.getElementById("sample").addEventListener("click", function () {
+  inputEl.value = SAMPLE;
+  asOfEl.value = "2026-11-15";
+});
+document.getElementById("run").addEventListener("click", function () {
+  try {
+    lastReport = window.runTool(inputEl.value, {
+      reorderPoint: document.getElementById("opt-reorder").value,
+      asOf: asOfEl.value
+    });
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+});
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = "woo-inventory-report.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>
